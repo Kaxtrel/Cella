@@ -1,0 +1,9 @@
+.venv/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+.claude/
+*.png
+!tests/fixtures/**/*.png
+/pytest-of-*/
