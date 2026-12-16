@@ -7,7 +7,7 @@ Installing the `dev` group requires pip 25.1 or later.
 
 ```powershell
 $cellaPython = 'D:\Software\miniforge3\python.exe'
-& $cellaPython -m pip install -e '.[calibrate]' --group dev
+& $cellaPython -m pip install -e '.[calibrate,npu]' --group dev
 & $cellaPython -m ruff check
 & $cellaPython -m ruff format --check
 & $cellaPython -m pyright
