@@ -67,9 +67,9 @@ unavailable. Use `--ocr-device CPU` to select ONNX Runtime explicitly. Use
 
 `act` supports scrolling, typing, pasting, and key presses, including Enter. The
 selected ETX window receives input after Cella brings it to the foreground and
-checks the target. Keyboard input can start immediately once the target has focus.
-Scrolling also requires a visible point in the terminal that Windows can route the
-mouse wheel to.
+checks the target. A minimized window stays restored throughout `act`, including
+any wait for output, and is minimized again when the call ends. Scrolling requires
+a visible point in the terminal that Windows can route the mouse wheel to.
 
 Use `cella act type --text pwd --enter` or
 `cella_act(op="type", text="pwd\n")`. Cella treats the final newline as Enter.
@@ -77,6 +77,23 @@ For piped input, use `cella act type --stdin` with UTF-8 text.
 
 Use `cella act paste --text pwd --enter` or `cella_act(op="paste", text="pwd\n")`
 to send text through the Windows clipboard using Konsole's `Ctrl+Shift+V` shortcut.
+
+### Pause and approve input
+
+Press physical `Esc` on Windows to pause Cella input. Press it again to allow new
+actions. An interrupted or queued action stays cancelled after resuming. `status`
+reports `input_state` as `ready`, `paused`, or `unavailable` for that process. The MCP
+server keeps this state for its lifetime. A fresh CLI invocation starts separately.
+`ready` reflects the listener's startup result and current pause state. Input already
+delivered to ETX can still take effect.
+
+Ordinary typing, pasting, and key presses are sent directly. Cella checks the text
+supplied to `type` and `paste` for recognized high-risk commands such as `rm`.
+It uses the current request's text as the input to this check. Select **Allow once**
+in the Windows confirmation window to send that operation. Denying, closing the
+dialog, or leaving it unanswered for 30 seconds returns an error. Cancelling the
+MCP request cancels the pending approval. The window title must still match at
+approval. Screen reads remain available while input is paused.
 
 ## Wait for output after input
 

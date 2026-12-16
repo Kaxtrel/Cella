@@ -23,7 +23,12 @@ def _source(args: argparse.Namespace) -> Source:
         sys.exit("not_windows: ETX window capture requires Windows.")
     from cella.win.source import ETXSource
 
-    return ETXSource(args.ocr_device, args.etx_profile)
+    source = ETXSource(args.ocr_device, args.etx_profile)
+    if args.cmd is None:
+        from cella.win import pause
+
+        pause.status()
+    return source
 
 
 def main() -> None:

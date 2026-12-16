@@ -9,7 +9,7 @@ import ctypes
 import re
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from ctypes import wintypes
 from typing import Literal
@@ -26,6 +26,7 @@ WHEEL_DELTA = 120
 WHEEL_BATCH = 10  # ticks in one wheel event
 KEY_S = 0.002  # between typed characters; a remote session takes them exact at none
 GA_ROOT = 2
+SW_SHOWMINNOACTIVE, SW_RESTORE = 7, 9
 KEYS = {
     "enter": 0x0D,
     "return": 0x0D,
@@ -105,6 +106,8 @@ user32.SendInput.restype = wintypes.UINT
 user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+user32.IsIconic.argtypes = [wintypes.HWND]
+user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
 user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
 user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
@@ -135,9 +138,13 @@ class SendFailed(RuntimeError):
 class Delivery:
     """Track the Win32 delivery of the requested input."""
 
-    state: Literal["none", "partial", "complete", "unknown"] = "none"
+    def __init__(self, *, check: Callable[[], None]) -> None:
+        self.state: Literal["none", "partial", "complete", "unknown"] = "none"
+        self.check = check
 
-    def send(self, *events: _INPUT, final: bool = False) -> None:
+    def send(self, *events: _INPUT, final: bool = False, release: bool = False) -> None:
+        if not release:
+            self.check()
         try:
             _send(*events)
         except SendFailed as error:
@@ -175,20 +182,27 @@ def _bring_to_front(hwnd: int) -> None:
 @contextmanager
 def _active(hwnd: int) -> Iterator[None]:
     prev = user32.GetForegroundWindow()
+    minimized = user32.IsIconic(hwnd)
     try:
+        if minimized:
+            user32.ShowWindow(hwnd, SW_RESTORE)
         _bring_to_front(hwnd)
         time.sleep(0.1 if prev == hwnd else 0.3)
         _ensure_foreground(hwnd)
         yield
     finally:
-        if prev and prev != hwnd and user32.GetForegroundWindow() == hwnd:
-            original = sys.exception()
-            try:
-                _bring_to_front(prev)
-            except SendFailed as cleanup:
-                if original is None:
-                    raise
-                original.add_note(f"Restoring the foreground also failed. {cleanup}")
+        try:
+            if prev and prev != hwnd and user32.GetForegroundWindow() == hwnd:
+                original = sys.exception()
+                try:
+                    _bring_to_front(prev)
+                except SendFailed as cleanup:
+                    if original is None:
+                        raise
+                    original.add_note(f"Restoring the foreground also failed. {cleanup}")
+        finally:
+            if minimized:
+                user32.ShowWindow(hwnd, SW_SHOWMINNOACTIVE)
 
 
 def _send(*inputs: _INPUT) -> None:
@@ -231,11 +245,12 @@ def _unicode(ch: str, up: bool) -> _INPUT:
     return i
 
 
-def scroll(hwnd: int, x: int, y: int, ticks: int, *, delivery: Delivery | None = None) -> None:
+def scroll(hwnd: int, x: int, y: int, ticks: int, *, delivery: Delivery) -> None:
     """Wheel ticks at client point (x, y); negative scrolls down."""
-    delivery = delivery or Delivery()
+    delivery.check()
     sign = 1 if ticks > 0 else -1
     with _active(hwnd):
+        delivery.check()
         target = _POINT(x, y)
         if not user32.ClientToScreen(hwnd, ctypes.byref(target)):
             raise Covered("cannot locate the scroll point")
@@ -280,11 +295,12 @@ def type_text(
     hwnd: int,
     text: str,
     *,
-    delivery: Delivery | None = None,
+    delivery: Delivery,
 ) -> None:
     """Type text into the foreground ETX window."""
+    delivery.check()
     with _active(hwnd):
-        _type(hwnd, text, delivery or Delivery())
+        _type(hwnd, text, delivery)
 
 
 def _ascii_keys(ch: str) -> tuple[int, ...]:
@@ -336,9 +352,9 @@ def _type(hwnd: int, text: str, delivery: Delivery) -> None:
             time.sleep(KEY_S)
 
 
-def paste_text(hwnd: int, text: str, *, delivery: Delivery | None = None) -> None:
+def paste_text(hwnd: int, text: str, *, delivery: Delivery) -> None:
     """Paste with Konsole's shortcut and send a final newline as Enter."""
-    delivery = delivery or Delivery()
+    delivery.check()
     enter = text.endswith("\n")
     body = text.removesuffix("\n")
     if not body and enter:
@@ -346,16 +362,18 @@ def paste_text(hwnd: int, text: str, *, delivery: Delivery | None = None) -> Non
         return
     with temporary_text(body.replace("\n", "\r\n")):
         time.sleep(0.2)  # ETX announces the clipboard to the remote session.
+        delivery.check()
         with _active(hwnd):
             _chord(hwnd, _vks("ctrl+shift+v"), delivery, final=not enter)
             if enter:
                 time.sleep(0.2)
                 _chord(hwnd, [KEYS["enter"]], delivery)
-        time.sleep(0.5)  # The remote session can fetch the clipboard after the chord.
+            time.sleep(0.5)  # Keep the window available while ETX fetches the clipboard.
 
 
-def press(hwnd: int, combo: str, *, delivery: Delivery | None = None) -> None:
+def press(hwnd: int, combo: str, *, delivery: Delivery) -> None:
     """Send a terminal key or a chord such as Ctrl+C."""
+    delivery.check()
     vks = _vks(combo)
     with _active(hwnd):
         _chord(hwnd, vks, delivery)
@@ -384,11 +402,10 @@ def _vks(combo: str) -> list[int]:
     return vks
 
 
-def _chord(hwnd: int, vks: list[int], delivery: Delivery | None, *, final: bool = True) -> None:
+def _chord(hwnd: int, vks: list[int], delivery: Delivery, *, final: bool = True) -> None:
     """The keys down and up, only while the session is in front. Once a key went down its
     release goes whatever is in front by then: a modifier left down on this computer would
     change every key the user types next."""
-    delivery = delivery or Delivery()
     _ensure_foreground(hwnd)
     try:
         delivery.send(*[_key(vk, False) for vk in vks])
@@ -401,7 +418,7 @@ def _chord(hwnd: int, vks: list[int], delivery: Delivery | None, *, final: bool 
         time.sleep(0.03)
     finally:
         try:
-            delivery.send(*releases, final=final)
+            delivery.send(*releases, final=final, release=True)
         except SendFailed as error:
             _recover_release(error, *releases[error.sent :])
             raise

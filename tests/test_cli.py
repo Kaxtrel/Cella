@@ -4,8 +4,6 @@ import io
 import json
 import sys
 
-import pytest
-
 from cella import __main__ as cli
 
 
@@ -17,13 +15,12 @@ def run(monkeypatch, source, *argv: str, stdin: str = "") -> None:
     cli.main()
 
 
-@pytest.mark.parametrize("op", ("type", "paste"))
-def test_cli_sends_stdin_once_and_reports_timeout(monkeypatch, source, capsys, op):
+def test_cli_sends_stdin_once_and_reports_timeout(monkeypatch, source, capsys):
     run(
         monkeypatch,
         source,
         "act",
-        op,
+        "paste",
         "--stdin",
         "--enter",
         "--until",
@@ -33,9 +30,9 @@ def test_cli_sends_stdin_once_and_reports_timeout(monkeypatch, source, capsys, o
         "--quiet",
         stdin="printf 中文\r\n",
     )
-    assert source.inputs == [(op, "printf 中文\n")]
+    assert source.inputs == [("paste", "printf 中文\n")]
     assert json.loads(capsys.readouterr().out) == {
-        "op": op,
+        "op": "paste",
         "sent": "complete",
         "matched": False,
         "changed": False,

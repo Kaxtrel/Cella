@@ -39,7 +39,7 @@ def _process_name(hwnd: int) -> str:
         kernel32.CloseHandle(h)
 
 
-def _title(hwnd: int) -> str:
+def title(hwnd: int) -> str:
     n = user32.GetWindowTextLengthW(hwnd)
     buf = ctypes.create_unicode_buffer(n + 1)
     user32.GetWindowTextW(hwnd, buf, n + 1)
@@ -50,6 +50,10 @@ def is_etx(hwnd: int) -> bool:
     return bool(user32.IsWindowVisible(hwnd) and _process_name(hwnd) in _ETX_PROCESSES)
 
 
+def is_minimized(hwnd: int) -> bool:
+    return bool(user32.IsIconic(hwnd))
+
+
 def list_windows(title_contains: str | None = None) -> list[tuple[int, str, str]]:
     """Visible ETX windows, optionally filtered by a case-insensitive title substring."""
     wanted = (title_contains or "").casefold()
@@ -57,10 +61,13 @@ def list_windows(title_contains: str | None = None) -> list[tuple[int, str, str]
 
     @_ENUM_PROC
     def cb(hwnd: int, _: int) -> bool:
-        if user32.IsWindowVisible(hwnd) and (title := _title(hwnd)) and wanted in title.casefold():
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        caption = title(hwnd)
+        if caption and wanted in caption.casefold():
             proc = _process_name(hwnd)
             if proc in _ETX_PROCESSES:
-                out.append((hwnd, title, proc))
+                out.append((hwnd, caption, proc))
         return True
 
     user32.EnumWindows(cb, 0)
@@ -75,7 +82,7 @@ def window_info(hwnd: int, title: str, process: str) -> WindowInfo:
         hwnd=hwnd,
         title=title,
         process=process,
-        minimized=bool(user32.IsIconic(hwnd)),
+        minimized=is_minimized(hwnd),
         foreground=user32.GetForegroundWindow() == hwnd,
         client_size=(rect.right, rect.bottom),
         dpi_scale=dpi / 96,

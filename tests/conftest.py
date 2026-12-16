@@ -4,6 +4,8 @@ know the ground truth and the real OCR can be checked against the same picture."
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 import pytest
@@ -62,6 +64,9 @@ class FakeSource:
     def candidates(self) -> list[str]:
         return [self.title] if self.present else []
 
+    def keep_restored(self, _window: WindowInfo, /) -> nullcontext[None]:
+        return nullcontext()
+
     def frame(self, w: WindowInfo) -> Frame:
         self.frame_id += 1
         f = render(self.items)
@@ -75,16 +80,28 @@ class FakeSource:
         lines = lines_for(items)
         return [" ".join(line.text for line in lines if iou(line.box, box)) for box in boxes]
 
-    def scroll(self, _window: WindowInfo, _x: int, _y: int, ticks: int) -> None:
+    def begin_input(self) -> Callable[[], None]:
+        return lambda: None
+
+    def scroll(
+        self, _window: WindowInfo, _x: int, _y: int, ticks: int, /, *, check: Callable[[], None]
+    ) -> None:
+        check()
         self.inputs.append(("scroll", ticks))
 
-    def type_text(self, _window: WindowInfo, text: str) -> None:
+    def type_text(
+        self, _window: WindowInfo, /, text: str, *, check: Callable[[], None] | None = None
+    ) -> None:
+        if check is not None:
+            check()
         self.inputs.append(("type", text))
 
-    def paste_text(self, _window: WindowInfo, text: str) -> None:
+    def paste_text(self, _window: WindowInfo, /, text: str, *, check: Callable[[], None]) -> None:
+        check()
         self.inputs.append(("paste", text))
 
-    def press(self, _window: WindowInfo, combo: str) -> None:
+    def press(self, _window: WindowInfo, combo: str, /, *, check: Callable[[], None]) -> None:
+        check()
         self.inputs.append(("press", combo))
 
 

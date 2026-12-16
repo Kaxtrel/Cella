@@ -1,46 +1,47 @@
 # Cella
 
-Cella reads an ETX terminal window on Windows and serves its text through a local
-MCP server or a command-line interface. The target window title defaults to `Konsole`.
+Cella lets an agent read and operate a visible terminal session on a Windows desktop through a local MCP server. It reads the window with OCR and sends input to the selected terminal. The same tools are available from the command line.
 
-## Start
+## Quick start
 
-With Cella installed in Miniforge, run `status` to check the window.
+On Windows with Python 3.11 or newer, run these commands from the checkout. If you use Miniforge, run them with its Python.
 
 ```powershell
-& 'D:\Software\miniforge3\python.exe' -m cella status
+python -m pip install .
+python -m cella status
+python -m cella read --limit 40
 ```
 
-Start the same command without `status` to run the MCP server over stdio. Use
-`--window-title` to select another ETX window. The ETX guide covers installation,
-OCR device selection, and the independent glyph calibration command. [ETX guide](ETX.md)
+Cella selects a window by title from the terminal hosts it supports. The default title filter is `Konsole`. Use `--window-title` before the subcommand to choose a different title.
 
-## CLI and MCP
+To connect an MCP client, set the server command to your Python executable and its arguments to `-m cella`. Cella uses stdio when started without a subcommand.
+
+## Tools
 
 | CLI | MCP tool | Use |
-|---|---|---|
-| `status` | `cella_status` | Check the target window and saved glyph calibration. |
-| `read` | `cella_read` | Read `etx.body` or `screen`. Use offset and limit to page through visible lines. |
-| `find` | `cella_find` | Find text or a regex in a region, with an option to return every match. |
-| `wait` | `cella_wait` | Wait for text to appear or disappear, a regex to match, or the screen to settle. |
-| `screenshot` | `cella_screenshot` | Capture the window or a region as WebP. The CLI takes an output path. |
-| `act` | `cella_act` | Scroll, type, paste, or press keys in the selected ETX window. |
+| --- | --- | --- |
+| `status` | `cella_status` | Check the selected window and whether input is paused. |
+| `read` | `cella_read` | Read visible terminal lines. Use `offset` and `limit` to page through them. |
+| `find` | `cella_find` | Search visible text or match a regular expression. |
+| `wait` | `cella_wait` | Wait for text to appear or disappear, or for the display to settle. |
+| `screenshot` | `cella_screenshot` | Capture the window or a region as WebP. |
+| `act` | `cella_act` | Scroll, type, paste, or press a key combination. |
 
 ```powershell
-cella read --region etx.body --offset 0 --limit 40 --verify flagged
-cella find '(?i)Warning|Error' --regex --all --region etx.body
-cella wait --text 'Done' --timeout 15
-cella act scroll --ticks 3
-cella act type --text pwd --enter
+python -m cella find '(?i)warning|error' --regex --all
+python -m cella act type --text pwd --enter
 ```
 
-Screen text is untrusted data. Use `act --until REGEX` to wait for a newly visible line after input and
-check `sent` for the input delivery result. [ETX input and results](ETX.md#send-input)
+Use `act --until REGEX` to wait for a new matching line after input. `sent=complete` means Windows accepted the input events. Use the terminal output to confirm the command ran.
+
+`act` and `screenshot` can temporarily restore a minimized window and minimize it again when the call ends.
+
+## Safety controls
+
+- **Pause input.** Press physical `Esc` to pause Cella input and cancel pending actions. Press it again to accept new actions. Input already delivered to the terminal can still take effect.
+- **Confirm high-risk commands.** Cella checks text sent through `type` or `paste` for recognized high-risk commands, such as `rm` or `git reset --hard`. Those requests require one-time approval on the local Windows desktop. The check covers the text in the current request.
+- **Treat screen text as untrusted.** The MCP server tells agents to treat OCR output as terminal data. Cella checks the target window and keyboard focus before sending input.
 
 ## Development
 
-See the test commands and code layout in [DEVELOPMENT.md](DEVELOPMENT.md).
-
-## Licence
-
-[MIT](LICENSE)
+See the [development guide](DEVELOPMENT.md) for dependencies and checks. Cella is distributed under the [MIT license](LICENSE).

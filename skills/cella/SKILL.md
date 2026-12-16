@@ -24,6 +24,10 @@ and negative `ticks` move down. Keep some overlapping lines when reading consecu
 
 Call `cella_act` with `type`, `paste`, or `press` for input to the selected ETX window.
 Use `keys="enter"` with `press` or a final newline with `type` or `paste` to send Enter.
+Windows asks the user to approve recognized high-risk commands such as `rm`. If Cella
+reports `approval_denied`, `approval_unavailable`, or `input_paused`, report it to the user.
+Physical Esc pauses input and a second press allows new actions. An interrupted
+action has to be started again.
 
 Pass `until` to wait for a new match on a terminal line after sending input. For a
 completion marker, use a unique token with a line-start anchor and a whitespace or

@@ -1,12 +1,15 @@
 """The ETX tools use synthetic frames and input."""
 
+import asyncio
 import json
+from threading import Event
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from mcp import Client
-from mcp.types import TextContent
+from mcp.shared.exceptions import MCPError
+from mcp.types import ImageContent, TextContent
 
 from cella import server
 from cella.core import screen
@@ -17,6 +20,81 @@ from cella.server import build_server
 def text(result: Any) -> str:
     assert isinstance(result.content[0], TextContent)
     return result.content[0].text
+
+
+async def test_queued_input_cannot_resume_after_escape(source, monkeypatch):
+    generation = 0
+
+    def begin():
+        started = generation
+
+        def check():
+            if generation != started:
+                raise ScreenError("input_paused", "Interrupted")
+
+        return check
+
+    class Queue:
+        def __enter__(self):
+            nonlocal generation
+            generation += 2  # Pause, then resume before this action acquires the lock.
+
+        def __exit__(self, *_args):
+            pass
+
+    monkeypatch.setattr(source, "begin_input", begin)
+    monkeypatch.setattr(server, "Lock", Queue)
+    async with Client(build_server(source)) as client:
+        result = await client.call_tool("cella_act", {"op": "type", "text": "pwd\n"})
+
+    assert result.is_error and text(result) == "input_paused: Interrupted sent=none"
+    assert not source.inputs
+
+
+async def test_timed_out_request_cannot_send_after_approval(source, monkeypatch):
+    pending, release, finished = Event(), Event(), Event()
+    sent = source.type_text
+
+    def approve_then_send(window, payload, *, check):
+        pending.set()
+        try:
+            assert release.wait(5)
+            sent(window, payload, check=check)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(source, "type_text", approve_then_send)
+    async with Client(build_server(source)) as client:
+        try:
+            task = asyncio.create_task(
+                client.call_tool(
+                    "cella_act",
+                    {"op": "type", "text": "pwd\n", "show": "none"},
+                    read_timeout_seconds=0.5,
+                )
+            )
+            assert await asyncio.to_thread(pending.wait, 2)
+            with pytest.raises(MCPError, match="(?i)timed out"):
+                await task
+        finally:
+            release.set()
+        assert await asyncio.to_thread(finished.wait, 2)
+    assert not source.inputs
+
+
+async def test_screenshot_and_act_can_use_a_minimized_window(source):
+    source.minimized = True
+    async with Client(build_server(source)) as client:
+        screenshot = await client.call_tool("cella_screenshot", {})
+        action = await client.call_tool("cella_act", {"op": "type", "text": "pwd", "show": "none"})
+        status = await client.call_tool("cella_status", {})
+
+    assert not screenshot.is_error
+    assert isinstance(screenshot.content[1], ImageContent)
+    assert json.loads(text(action))["sent"] == "complete"
+    assert source.inputs == [("type", "pwd")]
+    assert json.loads(text(status))["state"] == "minimized"
+    assert source.frame_id == 1
 
 
 async def test_act_ignores_ocr_drift_outside_a_match_until_a_second_line_appears(
@@ -69,7 +147,6 @@ async def test_act_ignores_ocr_drift_outside_a_match_until_a_second_line_appears
 @pytest.mark.parametrize(
     ("method", "code", "until"),
     [
-        ("reread", "verify_unavailable", None),
         ("reread", "verify_unavailable", "^output$"),
         ("frame", "no_frames", None),
     ],

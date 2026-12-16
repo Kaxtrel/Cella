@@ -7,6 +7,7 @@ import io
 import re
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -33,15 +34,21 @@ class ScreenError(Exception):
 class Source(Protocol):
     def window(self, window_title: str | None) -> WindowInfo | None: ...
     def candidates(self) -> list[str]: ...
+    def keep_restored(self, w: WindowInfo, /) -> AbstractContextManager[None]: ...
     def frame(self, w: WindowInfo) -> Frame: ...
     def reread(self, frame: Frame, boxes: list[Box], margin: float = 0.5) -> list[str]:
         """PP-OCRv6 text in each box, with padding of margin times its height."""
         ...
 
-    def scroll(self, w: WindowInfo, x: int, y: int, ticks: int, /) -> None: ...
-    def type_text(self, w: WindowInfo, /, text: str) -> None: ...
-    def paste_text(self, w: WindowInfo, /, text: str) -> None: ...
-    def press(self, w: WindowInfo, combo: str, /) -> None: ...
+    def begin_input(self) -> Callable[[], None]: ...
+    def scroll(
+        self, w: WindowInfo, x: int, y: int, ticks: int, /, *, check: Callable[[], None]
+    ) -> None: ...
+    def type_text(
+        self, w: WindowInfo, /, text: str, *, check: Callable[[], None] | None = None
+    ) -> None: ...
+    def paste_text(self, w: WindowInfo, /, text: str, *, check: Callable[[], None]) -> None: ...
+    def press(self, w: WindowInfo, combo: str, /, *, check: Callable[[], None]) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -81,10 +88,11 @@ class Screen:
         self.source = source
         self.cache = FrameCache()
 
-    def window(self, window_title: str | None) -> WindowInfo:
-        return self.checked_window(self.source.window(window_title))
+    def window(self, window_title: str | None, *, allow_minimized: bool = False) -> WindowInfo:
+        w = self.source.window(window_title)
+        return self.checked_window(w, allow_minimized=allow_minimized)
 
-    def checked_window(self, w: WindowInfo | None) -> WindowInfo:
+    def checked_window(self, w: WindowInfo | None, *, allow_minimized: bool = False) -> WindowInfo:
         if w is None:
             names = ", ".join(repr(c) for c in self.source.candidates()) or "none"
             raise ScreenError(
@@ -92,7 +100,7 @@ class Screen:
                 f"No ETX window found. Candidates: {names}. "
                 "Open Konsole or set --window-title to part of its title.",
             )
-        if w.minimized:
+        if w.minimized and not allow_minimized:
             raise ScreenError(
                 "minimized",
                 f"'{w.title}' is minimized. "
@@ -144,6 +152,8 @@ class Screen:
         before: Frame,
         box: Box | None = None,
         max_s: float = 3.0,
+        *,
+        check: Callable[[], None] | None = None,
     ) -> tuple[Settled, Frame]:
         """Wait for a visible response to input and report any pixel change in box.
 
@@ -156,6 +166,8 @@ class Screen:
         looks = changes = 0
         while True:
             time.sleep(ANSWER_POLL_S)
+            if check is not None:
+                check()
             cur = self.capture(window)
             looks += 1
             now = time.monotonic()
@@ -186,10 +198,14 @@ class Screen:
         deadline: float,
         matches: Callable[[Frame], bool],
         before: Frame | None = None,
+        *,
+        check: Callable[[], None] | None = None,
     ) -> tuple[bool, Frame]:
         """Test changed frames of one window until the condition or deadline."""
         frame = before
         while frame is None or time.monotonic() < deadline:
+            if check is not None:
+                check()
             previous, frame = frame, self.capture(window)
             if time.monotonic() >= deadline:
                 break

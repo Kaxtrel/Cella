@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from cella.core.etx_profile import PROFILE_PATH, ProfileError, load_profile
 from cella.core.glyphs import Store
+from cella.core.input_policy import approval_reason
 from cella.core.models import Box, Frame, WindowInfo
 from cella.core.screen import ScreenError
 from cella.win import capture, recognize, window
@@ -35,8 +37,30 @@ class ETXSource:
         except (OSError, ProfileError):
             self.calibration["state"] = "invalid"
 
-    def describe(self) -> dict[str, dict[str, str]]:
-        return {"etx_calibration": self.calibration}
+    def describe(self) -> dict[str, Any]:
+        from cella.win import pause
+
+        return {"etx_calibration": self.calibration, "input_state": pause.status()}
+
+    def begin_input(self) -> Callable[[], None]:
+        from cella.win import pause
+
+        if pause.status() == "unavailable":
+            raise ScreenError(
+                "input_pause_unavailable", "The Windows Escape listener is unavailable."
+            )
+        generation = pause.generation()
+
+        def check() -> None:
+            try:
+                pause.check(generation)
+            except pause.InputPaused as error:
+                raise ScreenError("input_paused", str(error)) from error
+            except pause.InputPauseUnavailable as error:
+                raise ScreenError("input_pause_unavailable", str(error)) from error
+
+        check()
+        return check
 
     def window(self, window_title: str | None) -> WindowInfo | None:
         matches = window.list_windows(window_title)
@@ -52,11 +76,29 @@ class ETXSource:
     def candidates(self) -> list[str]:
         return [title for _, title, _ in window.list_windows()]
 
+    @contextmanager
+    def keep_restored(self, w: WindowInfo, /) -> Iterator[None]:
+        from cella.win import input
+
+        if not window.is_minimized(w.hwnd):
+            yield
+            return
+        if not window.is_etx(w.hwnd):
+            raise ScreenError("window_not_found", f"ETX window '{w.title}' has closed.")
+        try:
+            with input._active(w.hwnd):
+                yield
+        except (input.NotForeground, input.SendFailed) as error:
+            raise ScreenError(
+                "not_foreground", f"could not activate '{w.title}': {error}"
+            ) from error
+
     def frame(self, w: WindowInfo) -> Frame:
         if not window.is_etx(w.hwnd):
             raise ScreenError("window_not_found", f"ETX window '{w.title}' has closed.")
         try:
-            return replace(capture.capture(w.hwnd), dpi_scale=w.dpi_scale)
+            with self.keep_restored(w):
+                return replace(capture.capture(w.hwnd), dpi_scale=w.dpi_scale)
         except capture.CaptureError as error:
             raise ScreenError("no_frames", f"could not capture '{w.title}': {error}") from error
 
@@ -71,16 +113,35 @@ class ETXSource:
         except recognize.RecognizerUnavailable as error:
             raise ScreenError("verify_unavailable", str(error)) from error
 
-    def _input(self, w: WindowInfo, send: Callable[[int, Delivery], None]) -> None:
+    def _input(
+        self,
+        w: WindowInfo,
+        send: Callable[[int, Delivery], None],
+        check: Callable[[], None] | None,
+        *,
+        text_input: tuple[str, str] | None = None,
+    ) -> None:
         from cella.win import clipboard, input
 
-        delivery = input.Delivery()
+        check = check if check is not None else self.begin_input()
+        delivery = input.Delivery(check=check)
         try:
+            check()
             if not window.is_etx(w.hwnd):
                 raise ScreenError(
                     "window_not_found", f"ETX window '{w.title}' has closed.", delivery="none"
                 )
+            if text_input is not None and (reason := approval_reason(text_input[1])) is not None:
+                op, text = text_input
+                self._approve(w, op, text, reason, check)
+                if not window.is_etx(w.hwnd):
+                    raise ScreenError("window_not_found", f"ETX window '{w.title}' has closed.")
+                if window.title(w.hwnd) != w.title:
+                    raise ScreenError("window_changed", "ETX window title changed during approval.")
             send(w.hwnd, delivery)
+        except ScreenError as error:
+            error.delivery = error.delivery or delivery.state
+            raise
         except input.Covered as error:
             raise ScreenError(
                 "covered", f"{error} on '{w.title}'.", delivery=delivery.state
@@ -100,22 +161,55 @@ class ETXSource:
         except OSError as error:
             raise ScreenError("input_failed", str(error), delivery=delivery.state) from error
 
-    def scroll(self, w: WindowInfo, x: int, y: int, ticks: int) -> None:
+    def _approve(
+        self, w: WindowInfo, op: str, payload: str, reason: str, check: Callable[[], None]
+    ) -> None:
+        try:
+            from cella.win.approval import confirm
+
+            approved = confirm(w.title, reason, op, payload, check)
+        except ScreenError:
+            raise
+        except Exception as error:
+            raise ScreenError(
+                "approval_unavailable", f"Cannot display local confirmation: {error}"
+            ) from error
+        check()
+        if not approved:
+            raise ScreenError("approval_denied", "The local confirmation was declined or expired.")
+
+    def scroll(
+        self, w: WindowInfo, x: int, y: int, ticks: int, /, *, check: Callable[[], None]
+    ) -> None:
         from cella.win import input
 
-        self._input(w, lambda hwnd, delivery: input.scroll(hwnd, x, y, ticks, delivery=delivery))
+        self._input(
+            w, lambda hwnd, delivery: input.scroll(hwnd, x, y, ticks, delivery=delivery), check
+        )
 
-    def type_text(self, w: WindowInfo, text: str) -> None:
+    def type_text(
+        self, w: WindowInfo, text: str, *, check: Callable[[], None] | None = None
+    ) -> None:
         from cella.win import input
 
-        self._input(w, lambda hwnd, delivery: input.type_text(hwnd, text, delivery=delivery))
+        self._input(
+            w,
+            lambda hwnd, delivery: input.type_text(hwnd, text, delivery=delivery),
+            check,
+            text_input=("type", text),
+        )
 
-    def paste_text(self, w: WindowInfo, text: str) -> None:
+    def paste_text(self, w: WindowInfo, text: str, *, check: Callable[[], None]) -> None:
         from cella.win import input
 
-        self._input(w, lambda hwnd, delivery: input.paste_text(hwnd, text, delivery=delivery))
+        self._input(
+            w,
+            lambda hwnd, delivery: input.paste_text(hwnd, text, delivery=delivery),
+            check,
+            text_input=("paste", text),
+        )
 
-    def press(self, w: WindowInfo, combo: str) -> None:
+    def press(self, w: WindowInfo, combo: str, /, *, check: Callable[[], None]) -> None:
         from cella.win import input
 
-        self._input(w, lambda hwnd, delivery: input.press(hwnd, combo, delivery=delivery))
+        self._input(w, lambda hwnd, delivery: input.press(hwnd, combo, delivery=delivery), check)
