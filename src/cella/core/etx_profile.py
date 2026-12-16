@@ -82,8 +82,8 @@ def load_profile(path: Path | BytesIO) -> tuple[dict[str, Any], glyphs.Store]:
 
 
 def save_profile(path: Path, metadata: dict[str, Any], store: glyphs.Store) -> None:
-    if store.grid is None:
-        raise ProfileError("ETX calibration produced no grid")
+    if store.grid is None or store._t is None:
+        raise ProfileError("ETX calibration produced no grid or glyph templates")
     buffer = BytesIO()
     metadata = metadata | {"version": _VERSION, "grid": asdict(store.grid)}
     np.savez_compressed(
