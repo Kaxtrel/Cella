@@ -30,4 +30,4 @@ validation. To generate an HTML calibration report from a synthetic terminal, ru
 
 Update the version in `pyproject.toml` and add the matching `## vX.Y.Z` section to
 `CHANGELOG.md`. After CI passes on `main`, the release workflow creates the version tag
-and publishes those notes.
+and publishes the notes and Python wheel.

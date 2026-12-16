@@ -19,6 +19,9 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
       - name: Tag and release the version if it is new
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -34,4 +37,5 @@ jobs:
           m = re.search(rf"^## v{re.escape(sys.argv[1])}\n(.*?)(?=^## v|\Z)", text, re.S | re.M)
           print(m.group(1).strip() if m else f"See CHANGELOG.md for v{sys.argv[1]}.")
           EOF
-          gh release create "v$v" --target "$SHA" --title "v$v" --notes-file notes.md
+          python3 -m pip wheel --no-deps --wheel-dir dist .
+          gh release create "v$v" dist/*.whl --target "$SHA" --title "v$v" --notes-file notes.md

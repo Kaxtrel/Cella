@@ -13,7 +13,9 @@ from mcp.types import ImageContent, TextContent
 
 from cella import server
 from cella.core import screen
+from cella.core.models import Line
 from cella.core.screen import ScreenError
+from cella.core.watch import format_diff
 from cella.server import build_server
 
 
@@ -95,6 +97,47 @@ async def test_screenshot_and_act_can_use_a_minimized_window(source):
     assert source.inputs == [("type", "pwd")]
     assert json.loads(text(status))["state"] == "minimized"
     assert source.frame_id == 1
+
+
+@pytest.mark.parametrize(
+    ("ticks", "expected"),
+    [(-2, ["L1 new", "L2 idle"]), (2, ["L0 idle", "L1 new"])],
+)
+async def test_act_show_added_returns_only_newly_visible_lines(
+    source, monkeypatch, ticks, expected
+):
+    before = [("idle", 10, 10), ("old", 10, 40), ("idle", 10, 70)]
+    after = [("idle", 10, 10), ("new", 10, 40), ("idle", 10, 70)]
+    capture = source.frame
+    reread = source.reread
+
+    def next_frame(window):
+        source.items = after if source.inputs else before
+        return capture(window)
+
+    def read_frame(frame, boxes, margin):
+        with monkeypatch.context() as patch:
+            patch.setattr(source, "items", before if frame.frame_id == 1 else after)
+            return reread(frame, boxes, margin)
+
+    monkeypatch.setattr(source, "frame", next_frame)
+    monkeypatch.setattr(source, "reread", read_frame)
+    async with Client(build_server(source)) as client:
+        result = await client.call_tool(
+            "cella_act", {"op": "scroll", "ticks": ticks, "show": "added"}
+        )
+
+    assert not result.is_error
+    assert text(result).splitlines()[2:-1] == expected
+
+
+def test_diff_returns_one_changed_row_in_repeated_output():
+    box = (0, 0, 20, 12)
+    old = [Line("idle", box, ())] * 220
+    new = old.copy()
+    new[37] = Line("event", box, ())
+
+    assert format_diff(old, new, include_removed=False).splitlines()[1:-1] == ["L37 event"]
 
 
 async def test_act_ignores_ocr_drift_outside_a_match_until_a_second_line_appears(

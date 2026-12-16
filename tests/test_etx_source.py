@@ -6,11 +6,13 @@ from cella.win import approval, input, pause, window
 from cella.win.source import ETXSource
 
 
-def test_ambiguous_window_title_refuses_to_pick_by_enumeration_order(tmp_path, monkeypatch):
+def test_ambiguous_window_title_refuses_to_pick_by_enumeration_order(
+    tmp_path, monkeypatch, input_policy
+):
     first = (1, "first - Konsole", "etxc.exe")
     second = (2, "second - Konsole", "etxc.exe")
     monkeypatch.setattr(window, "list_windows", lambda title: [first, second])
-    source = ETXSource(profile_path=tmp_path / "profile.npz")
+    source = ETXSource(profile_path=tmp_path / "profile.npz", input_policy=input_policy)
 
     with pytest.raises(ScreenError, match="window_ambiguous.*first - Konsole.*second - Konsole"):
         source.window("Konsole")
@@ -24,8 +26,10 @@ def test_ambiguous_window_title_refuses_to_pick_by_enumeration_order(tmp_path, m
         ("switch", "window_changed"),
     ],
 )
-def test_risky_text_requires_local_approval(tmp_path, monkeypatch, decision, error_code):
-    source = ETXSource(profile_path=tmp_path / "profile.npz")
+def test_risky_text_requires_local_approval(
+    tmp_path, monkeypatch, input_policy, decision, error_code
+):
+    source = ETXSource(profile_path=tmp_path / "profile.npz", input_policy=input_policy)
     target = WindowInfo(1, "Konsole", "etxc.exe", False, True, (640, 400), 1.0)
     events = []
     monkeypatch.setattr(pause, "_available", True)
@@ -59,8 +63,8 @@ def test_risky_text_requires_local_approval(tmp_path, monkeypatch, decision, err
     assert events == expected
 
 
-def test_ordinary_text_and_enter_send_without_approval(tmp_path, monkeypatch):
-    source = ETXSource(profile_path=tmp_path / "profile.npz")
+def test_ordinary_text_and_enter_send_without_approval(tmp_path, monkeypatch, input_policy):
+    source = ETXSource(profile_path=tmp_path / "profile.npz", input_policy=input_policy)
     target = WindowInfo(1, "Konsole", "etxc.exe", False, True, (640, 400), 1.0)
     events: list[tuple[str, str]] = []
     monkeypatch.setattr(window, "is_etx", lambda hwnd: hwnd == target.hwnd)

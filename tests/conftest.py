@@ -7,14 +7,28 @@ import time
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw
 
 from cella.core.glyphs import Store
+from cella.core.input_policy import InputPolicy, load_policy
 from cella.core.models import Box, Frame, Line, WindowInfo, Word, iou
 
 SIZE = (640, 400)
+
+
+@pytest.fixture
+def input_policy(tmp_path: Path) -> InputPolicy:
+    path = tmp_path / "policy.toml"
+    path.write_text(
+        'blacklist = ["rm", "git reset --hard", "git clean -f !-n", '
+        '"git push --delete", "git push +*", "git push --force !--dry-run", '
+        '"git push --force-with-lease !-n"]\n',
+        encoding="utf-8",
+    )
+    return load_policy(path)
 
 
 def render(

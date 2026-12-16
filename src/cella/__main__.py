@@ -21,9 +21,15 @@ if TYPE_CHECKING:
 def _source(args: argparse.Namespace) -> Source:
     if sys.platform != "win32":
         sys.exit("not_windows: ETX window capture requires Windows.")
+    from cella.core.input_policy import POLICY_PATH, load_policy
     from cella.win.source import ETXSource
 
-    source = ETXSource(args.ocr_device, args.etx_profile)
+    path = args.input_policy or POLICY_PATH
+    try:
+        policy = load_policy(path)
+    except (OSError, ValueError) as error:
+        sys.exit(f"invalid_input_policy: {path}: {error}")
+    source = ETXSource(args.ocr_device, args.etx_profile, input_policy=policy)
     if args.cmd is None:
         from cella.win import pause
 
@@ -39,6 +45,7 @@ def main() -> None:
     parser.add_argument("--version", action="version", version=f"cella {version()}")
     parser.add_argument("--window-title", default="Konsole")
     parser.add_argument("--etx-profile", type=Path, help="saved ETX glyph profile")
+    parser.add_argument("--input-policy", type=Path, help="override the default cella-policy.toml")
     parser.add_argument(
         "--ocr-device",
         choices=("NPU", "CPU"),
@@ -80,7 +87,11 @@ def main() -> None:
     act.add_argument("--expect", choices=("etx", "etx.shell"))
     act.add_argument("--until", metavar="REGEX", help="wait for a new terminal line to match")
     act.add_argument("--timeout", dest="timeout_s", type=float, help="seconds to wait for --until")
-    act.add_argument("--quiet", action="store_true")
+    output = act.add_mutually_exclusive_group()
+    output.add_argument("--show", choices=("changed", "added", "full", "none"))
+    output.add_argument(
+        "--quiet", dest="show", action="store_const", const="none", help="same as --show none"
+    )
 
     args = parser.parse_args()
     from cella.server import build_server
@@ -90,7 +101,7 @@ def main() -> None:
         server.run("stdio")
         return
     fields = vars(args).copy()
-    for name in ("cmd", "window_title", "etx_profile", "ocr_device", "file"):
+    for name in ("cmd", "window_title", "etx_profile", "input_policy", "ocr_device", "file"):
         fields.pop(name, None)
     if args.cmd == "act":
         if fields.pop("stdin"):
@@ -102,8 +113,6 @@ def main() -> None:
                 parser.error("--stdin requires UTF-8 text")
         if fields.pop("enter"):
             fields["text"] = (fields["text"] or "") + "\n"
-        if fields.pop("quiet"):
-            fields["show"] = "none"
     region = fields.get("region")
     if region and "," in region:
         try:

@@ -87,9 +87,8 @@ server keeps this state for its lifetime. A fresh CLI invocation starts separate
 `ready` reflects the listener's startup result and current pause state. Input already
 delivered to ETX can still take effect.
 
-Ordinary typing, pasting, and key presses are sent directly. Cella checks the text
-supplied to `type` and `paste` for recognized high-risk commands such as `rm`.
-It uses the current request's text as the input to this check. Select **Allow once**
+The input policy checks the current `type` or `paste` request. See the
+[configuration options](README.md#configure-input-approval). Select **Allow once**
 in the Windows confirmation window to send that operation. Denying, closing the
 dialog, or leaving it unanswered for 30 seconds returns an error. Cancelling the
 MCP request cancels the pending approval. The window title must still match at

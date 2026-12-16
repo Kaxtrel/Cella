@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from cella.core.etx_profile import PROFILE_PATH, ProfileError, load_profile
 from cella.core.glyphs import Store
-from cella.core.input_policy import approval_reason
+from cella.core.input_policy import InputPolicy, approval_reason, load_policy
 from cella.core.models import Box, Frame, WindowInfo
 from cella.core.screen import ScreenError
 from cella.win import capture, recognize, window
@@ -21,9 +21,16 @@ if TYPE_CHECKING:
 
 
 class ETXSource:
-    def __init__(self, ocr_device: str = "AUTO", profile_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        ocr_device: str = "AUTO",
+        profile_path: Path | None = None,
+        *,
+        input_policy: InputPolicy | None = None,
+    ) -> None:
         window.ensure_dpi_aware()
         self._ocr_device = ocr_device
+        self._input_policy = input_policy if input_policy is not None else load_policy()
         self._recognizer: recognize.Recognizer | None = None
         self._ocr_lock = threading.Lock()
         self.glyph_profile: Store | None = None
@@ -40,7 +47,12 @@ class ETXSource:
     def describe(self) -> dict[str, Any]:
         from cella.win import pause
 
-        return {"etx_calibration": self.calibration, "input_state": pause.status()}
+        return {
+            "etx_calibration": self.calibration,
+            "input_state": pause.status(),
+            "input_policy": self._input_policy.mode,
+            "input_policy_path": str(self._input_policy.path),
+        }
 
     def begin_input(self) -> Callable[[], None]:
         from cella.win import pause
@@ -131,7 +143,9 @@ class ETXSource:
                 raise ScreenError(
                     "window_not_found", f"ETX window '{w.title}' has closed.", delivery="none"
                 )
-            if text_input is not None and (reason := approval_reason(text_input[1])) is not None:
+            if text_input is not None and (
+                reason := approval_reason(text_input[1], self._input_policy)
+            ):
                 op, text = text_input
                 self._approve(w, op, text, reason, check)
                 if not window.is_etx(w.hwnd):

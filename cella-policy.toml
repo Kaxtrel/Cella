@@ -1,0 +1,13 @@
+mode = "blacklist"
+whitelist = ["pwd", "ls", "rg", "head", "tail"]
+
+# Use * for a prefix match and !-flag for an exception.
+blacklist = [
+    "rm", "rmdir", "shred", "unlink", "truncate", "dd", "mkfs", "mkfs.*", "mkswap",
+    "shutdown", "poweroff", "halt", "reboot", "kill !-l !-L !--list !--table", "killall", "pkill",
+    "git reset --hard",
+    "git clean --force !-n !--dry-run", "git clean -f !-n !--dry-run",
+    "git push --force !-n !--dry-run", "git push --force-with-lease !-n !--dry-run",
+    "git push -f !-n !--dry-run", "git push +* !-n !--dry-run",
+    "git push --delete !-n !--dry-run", "git push -d !-n !--dry-run",
+]
