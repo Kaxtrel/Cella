@@ -45,34 +45,11 @@ class ETXSource:
             self.calibration["state"] = "invalid"
 
     def describe(self) -> dict[str, Any]:
-        from cella.win import pause
-
         return {
             "etx_calibration": self.calibration,
-            "input_state": pause.status(),
             "input_policy": self._input_policy.mode,
             "input_policy_path": str(self._input_policy.path),
         }
-
-    def begin_input(self) -> Callable[[], None]:
-        from cella.win import pause
-
-        if pause.status() == "unavailable":
-            raise ScreenError(
-                "input_pause_unavailable", "The Windows Escape listener is unavailable."
-            )
-        generation = pause.generation()
-
-        def check() -> None:
-            try:
-                pause.check(generation)
-            except pause.InputPaused as error:
-                raise ScreenError("input_paused", str(error)) from error
-            except pause.InputPauseUnavailable as error:
-                raise ScreenError("input_pause_unavailable", str(error)) from error
-
-        check()
-        return check
 
     def window(self, window_title: str | None) -> WindowInfo | None:
         matches = window.list_windows(window_title)
@@ -135,10 +112,9 @@ class ETXSource:
     ) -> None:
         from cella.win import clipboard, input
 
-        check = check if check is not None else self.begin_input()
         delivery = input.Delivery(check=check)
         try:
-            check()
+            delivery.check()
             if not window.is_etx(w.hwnd):
                 raise ScreenError(
                     "window_not_found", f"ETX window '{w.title}' has closed.", delivery="none"
@@ -147,7 +123,7 @@ class ETXSource:
                 reason := approval_reason(text_input[1], self._input_policy)
             ):
                 op, text = text_input
-                self._approve(w, op, text, reason, check)
+                self._approve(w, op, text, reason, delivery.check)
                 if not window.is_etx(w.hwnd):
                     raise ScreenError("window_not_found", f"ETX window '{w.title}' has closed.")
                 if window.title(w.hwnd) != w.title:

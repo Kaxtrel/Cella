@@ -29,12 +29,7 @@ def _source(args: argparse.Namespace) -> Source:
         policy = load_policy(path)
     except (OSError, ValueError) as error:
         sys.exit(f"invalid_input_policy: {path}: {error}")
-    source = ETXSource(args.ocr_device, args.etx_profile, input_policy=policy)
-    if args.cmd is None:
-        from cella.win import pause
-
-        pause.status()
-    return source
+    return ETXSource(args.ocr_device, args.etx_profile, input_policy=policy)
 
 
 def main() -> None:

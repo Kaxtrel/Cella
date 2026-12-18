@@ -2,7 +2,7 @@ import pytest
 
 from cella.core.models import WindowInfo
 from cella.core.screen import ScreenError
-from cella.win import approval, input, pause, window
+from cella.win import approval, input, window
 from cella.win.source import ETXSource
 
 
@@ -32,8 +32,6 @@ def test_risky_text_requires_local_approval(
     source = ETXSource(profile_path=tmp_path / "profile.npz", input_policy=input_policy)
     target = WindowInfo(1, "Konsole", "etxc.exe", False, True, (640, 400), 1.0)
     events = []
-    monkeypatch.setattr(pause, "_available", True)
-    monkeypatch.setattr(pause, "status", lambda: "ready")
     monkeypatch.setattr(window, "is_etx", lambda hwnd: hwnd == target.hwnd)
     monkeypatch.setattr(window, "title", lambda _hwnd: target.title)
 

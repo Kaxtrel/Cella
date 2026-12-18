@@ -94,9 +94,6 @@ class FakeSource:
         lines = lines_for(items)
         return [" ".join(line.text for line in lines if iou(line.box, box)) for box in boxes]
 
-    def begin_input(self) -> Callable[[], None]:
-        return lambda: None
-
     def scroll(
         self, _window: WindowInfo, _x: int, _y: int, ticks: int, /, *, check: Callable[[], None]
     ) -> None:

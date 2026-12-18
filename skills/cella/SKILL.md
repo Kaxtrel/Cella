@@ -26,9 +26,7 @@ Keep some overlapping lines when reading consecutive screens.
 Call `cella_act` with `type`, `paste`, or `press` for input to the selected ETX window.
 Use `keys="enter"` with `press` or a final newline with `type` or `paste` to send Enter.
 The input policy may require user approval on the local Windows desktop. If Cella
-reports `approval_denied`, `approval_unavailable`, or `input_paused`, report it to the user.
-Physical Esc pauses input and a second press allows new actions. An interrupted
-action has to be started again.
+reports `approval_denied` or `approval_unavailable`, report it to the user.
 
 Pass `until` to wait for a new match on a terminal line after sending input. Use
 `show="none"` with `until` when you only need completion status. For a

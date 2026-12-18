@@ -24,35 +24,6 @@ def text(result: Any) -> str:
     return result.content[0].text
 
 
-async def test_queued_input_cannot_resume_after_escape(source, monkeypatch):
-    generation = 0
-
-    def begin():
-        started = generation
-
-        def check():
-            if generation != started:
-                raise ScreenError("input_paused", "Interrupted")
-
-        return check
-
-    class Queue:
-        def __enter__(self):
-            nonlocal generation
-            generation += 2  # Pause, then resume before this action acquires the lock.
-
-        def __exit__(self, *_args):
-            pass
-
-    monkeypatch.setattr(source, "begin_input", begin)
-    monkeypatch.setattr(server, "Lock", Queue)
-    async with Client(build_server(source)) as client:
-        result = await client.call_tool("cella_act", {"op": "type", "text": "pwd\n"})
-
-    assert result.is_error and text(result) == "input_paused: Interrupted sent=none"
-    assert not source.inputs
-
-
 async def test_timed_out_request_cannot_send_after_approval(source, monkeypatch):
     pending, release, finished = Event(), Event(), Event()
     sent = source.type_text

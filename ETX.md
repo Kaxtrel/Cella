@@ -78,21 +78,14 @@ For piped input, use `cella act type --stdin` with UTF-8 text.
 Use `cella act paste --text pwd --enter` or `cella_act(op="paste", text="pwd\n")`
 to send text through the Windows clipboard using Konsole's `Ctrl+Shift+V` shortcut.
 
-### Pause and approve input
-
-Press physical `Esc` on Windows to pause Cella input. Press it again to allow new
-actions. An interrupted or queued action stays cancelled after resuming. `status`
-reports `input_state` as `ready`, `paused`, or `unavailable` for that process. The MCP
-server keeps this state for its lifetime. A fresh CLI invocation starts separately.
-`ready` reflects the listener's startup result and current pause state. Input already
-delivered to ETX can still take effect.
+### Approve input
 
 The input policy checks the current `type` or `paste` request. See the
 [configuration options](README.md#configure-input-approval). Select **Allow once**
 in the Windows confirmation window to send that operation. Denying, closing the
 dialog, or leaving it unanswered for 30 seconds returns an error. Cancelling the
 MCP request cancels the pending approval. The window title must still match at
-approval. Screen reads remain available while input is paused.
+approval.
 
 ## Wait for output after input
 

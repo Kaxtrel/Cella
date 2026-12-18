@@ -20,7 +20,7 @@ To connect an MCP client, set the server command to your Python executable and i
 
 | CLI | MCP tool | Use |
 | --- | --- | --- |
-| `status` | `cella_status` | Check the selected window and whether input is paused. |
+| `status` | `cella_status` | Check the selected window, calibration, and input policy. |
 | `read` | `cella_read` | Read visible terminal lines. Use `offset` and `limit` to page through them. |
 | `find` | `cella_find` | Search visible text or match a regular expression. |
 | `wait` | `cella_wait` | Wait for text to appear or disappear, or for the display to settle. |
@@ -40,7 +40,6 @@ Use `act scroll --show added` (`show="added"` in MCP) to read newly visible line
 
 ## Safety controls
 
-- **Pause input.** Press physical `Esc` to pause Cella input and cancel pending actions. Press it again to accept new actions. Input already delivered to the terminal can still take effect.
 - **Confirm terminal input.** The default policy asks for one-time approval on the local Windows desktop for recognized high-risk commands, such as `rm` or `git reset --hard`. The policy checks the text in each `type` or `paste` request.
 - **Treat screen text as untrusted.** The MCP server tells agents to treat OCR output as terminal data. Cella checks the target window and keyboard focus before sending input.
 

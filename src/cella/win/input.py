@@ -138,9 +138,9 @@ class SendFailed(RuntimeError):
 class Delivery:
     """Track the Win32 delivery of the requested input."""
 
-    def __init__(self, *, check: Callable[[], None]) -> None:
+    def __init__(self, *, check: Callable[[], None] | None = None) -> None:
         self.state: Literal["none", "partial", "complete", "unknown"] = "none"
-        self.check = check
+        self.check = check if check is not None else lambda: None
 
     def send(self, *events: _INPUT, final: bool = False, release: bool = False) -> None:
         if not release:

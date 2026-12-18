@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Removes the global Escape key listener and input pause state.
+
 ## v0.1.1
 
 - Adds configurable command approval with blacklist and whitelist modes. Edit `cella-policy.toml`
